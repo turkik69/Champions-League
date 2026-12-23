@@ -39,7 +39,7 @@ const CLUB_EN = {
   'سبورتينغ لشبونة':'sporting-cp','غلطة سراي':'galatasaray','نابولي':'napoli','أرسنال':'arsenal',
   'فنربخشة':'fenerbahce','روما':'roma','بي إس في آيندهوفن':'psv-eindhoven','شاختار دونيتسك':'shakhtar-donetsk',
   'كومو':'como-1907','لايبزيغ':'rb-leipzig','بايرن ميونخ':'bayern-munich','بودو غليمت':'bodo-glimt',
-  'مانشستر يونايتد':'manchester-united','سابح':'kf-sabail','سلافيا براغ':'slavia-prague','لانس':'rc-lens',
+  'مانشستر يونايتد':'manchester-united','سابح':'sabah-fk','سلافيا براغ':'slavia-prague','لانس':'rc-lens',
 };
 const CLUB_META = {
   'أ.إي.ك أثينا':{id:'50129',abbr:'AEK',c1:'#FFCC00',c2:'#111111'},
@@ -511,17 +511,27 @@ function renderDashboard(){
     </div>`;
 }
 
-function renderMdSelector(){
+function renderMdSelector(centerActive){
   const el = document.getElementById('mdSelector');
   const mds = [1,2,3,4,5,6,7,8];
   el.innerHTML = mds.map(md=>{
     const mdMatches = MATCHES.filter(m=>m.md===md);
-    const allDone = mdMatches.every(m=>DB.uclResults[m.id]);
+    // الجولة منتهية إذا سُجلت كل نتائجها أو مرّ وقت آخر مباراة فيها (+105 دقائق)
+    const allDone = mdMatches.every(m=>DB.uclResults[m.id] || Date.now() >= new Date(m.ko).getTime() + 105*60*1000);
     const cls = (md===currentMD?'active ':'') + (allDone?'md-done ':'');
     const icon = allDone ? '<i data-lucide="check-circle-2" class="md-icon"></i>' : (md===currentMD ? '<i data-lucide="circle-dot" class="md-icon"></i>' : '');
-    return `<button class="md-btn ${cls}" onclick="setMD(${md})">${icon}<span class="md-num">جولة ${md}</span></button>`;
+    return `<button class="md-btn ${cls}" data-md="${md}" onclick="setMD(${md})">${icon}<span class="md-num">جولة ${md}</span></button>`;
   }).join('');
   paintIcons();
+  // الجولة الحالية/القادمة في المنتصف: يمينها المنتهية ويسارها القادمة (RTL)
+  if(centerActive !== false && Date.now() - (el._userScrollAt||0) > 4000){
+    const btn = el.querySelector('.md-btn.active');
+    if(btn) requestAnimationFrame(()=>btn.scrollIntoView({behavior:'smooth', inline:'center', block:'nearest'}));
+  }
+  if(!el._scrollWatch){
+    el._scrollWatch = true;
+    ['pointerdown','touchstart','wheel'].forEach(ev=>el.addEventListener(ev,()=>{ el._userScrollAt = Date.now(); },{passive:true}));
+  }
 }
 function setMD(md){ currentMD=md; renderDashboard(); renderMdSelector(); renderMatches(); if(currentUser.isAdmin) renderAdmin(); paintIcons(); }
 

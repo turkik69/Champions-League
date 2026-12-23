@@ -138,3 +138,15 @@ body.v5-admin #adminTabBtn{display:flex!important}
 .club-crest{grid-template-columns:1fr!important}
 .crest-fallback-text{justify-self:stretch!important;align-self:stretch!important}
 .auth-logo-wrap{overflow:visible!important;flex:none}
+
+/* ── v5.1: شاشة كاملة من الأعلى + شريط جولات متمركز ── */
+html{min-height:100dvh;background:#01041f}
+body{min-height:100dvh}
+header{padding-top:env(safe-area-inset-top,0px)!important}
+#authOverlay{padding-top:calc(24px + env(safe-area-inset-top,0px))!important}
+#loadingOverlay{padding-top:calc(20px + env(safe-area-inset-top,0px))!important}
+.md-selector{scroll-snap-type:x mandatory;padding-inline:calc(50% - 46px);padding-bottom:10px;scroll-padding-inline:calc(50% - 46px)}
+.md-btn{scroll-snap-align:center;min-width:92px;flex-shrink:0}
+.md-btn.md-done{color:#4ade80!important;border-color:rgba(74,222,128,.55)!important}
+.md-btn.md-done .md-icon{color:#4ade80;width:20px;height:20px}
+.md-btn.active.md-done{color:#fff!important}

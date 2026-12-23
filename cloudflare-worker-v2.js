@@ -924,7 +924,7 @@ const UCL_TEAM_SLUGS={
   "بايرن ميونخ": "bayern-munich",
   "بودو غليمت": "bodo-glimt",
   "مانشستر يونايتد": "manchester-united",
-  "سابح": "kf-sabail",
+  "سابح": "sabah-fk",
   "سلافيا براغ": "slavia-prague",
   "لانس": "rc-lens"
 };
@@ -962,7 +962,7 @@ const UCL_ALIASES={
   "bayern-munich":["bayern-munich","bayern-munchen","fc-bayern-munchen","bayern"],
   "bodo-glimt":["bodo-glimt","fk-bodo-glimt"],
   "manchester-united":["manchester-united","man-united","man-utd"],
-  "kf-sabail":["kf-sabail","sabail"],
+  "sabah-fk":["sabah-fk","sabah"],
   "slavia-prague":["slavia-prague","slavia-praha","sk-slavia-prague"],
   "rc-lens":["rc-lens","lens"]
 };
@@ -1044,7 +1044,7 @@ async function processUclResults(accessToken){
   const pending=schedule.matches.filter(m=>{
     const ko=Date.parse(m.ko||"");
     return !existing[m.id]&&Number.isFinite(ko)&&now>=ko+105*60_000
-      &&now-ko<5*24*60*60_000;
+      &&now-ko<120*24*60*60_000;
   });
   if(!pending.length)return {action:"ucl-results-idle",pending:0};
   await firebasePut("uclResultsSync",{lastCheckAt:now,action:"checking",pending:pending.map(m=>m.id)},accessToken);
