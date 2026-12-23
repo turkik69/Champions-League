@@ -1,0 +1,69 @@
+/* ═══ CHAMPIONS NIGHT v4.0 — ليلة الأبطال ═══
+   أزرق ليلي أعمق، نجوم متلألئة، فضي وسماوي، بطاقات حية،
+   توقع سريع بلمسات قليلة وحفظ تلقائي واضح. */
+:root{
+  --night:#01082e; --silver:#dbe6ff; --sky:#5fd4ff; --star:#ffffff;
+  --night-glow:0 0 26px rgba(95,212,255,.28);
+}
+/* سماء نجوم ثابتة لا تهز الشاشة */
+body::before{
+  background:
+    radial-gradient(1.6px 1.6px at 8% 12%,#fff 50%,transparent 51%),
+    radial-gradient(1.2px 1.2px at 22% 34%,#cfe6ff 50%,transparent 51%),
+    radial-gradient(1.8px 1.8px at 38% 8%,#fff 50%,transparent 51%),
+    radial-gradient(1.2px 1.2px at 54% 26%,#cfe6ff 50%,transparent 51%),
+    radial-gradient(1.6px 1.6px at 67% 14%,#fff 50%,transparent 51%),
+    radial-gradient(1.2px 1.2px at 79% 40%,#cfe6ff 50%,transparent 51%),
+    radial-gradient(1.8px 1.8px at 91% 20%,#fff 50%,transparent 51%),
+    radial-gradient(1.2px 1.2px at 15% 58%,#cfe6ff 50%,transparent 51%),
+    radial-gradient(1.5px 1.5px at 46% 66%,#fff 50%,transparent 51%),
+    radial-gradient(1.2px 1.2px at 84% 74%,#cfe6ff 50%,transparent 51%),
+    url('assets/ucl-brand-bg.jpg') top center/cover no-repeat!important;
+  opacity:.5!important;
+}
+/* شريط ليلة الأبطال: أقرب مباراة وعدّاد الإغلاق */
+.night-strip{
+  margin:0 0 14px;padding:16px 18px;border-radius:24px;position:relative;overflow:hidden;
+  background:linear-gradient(120deg,rgba(10,32,120,.92),rgba(43,16,120,.88) 55%,rgba(120,20,140,.82));
+  border:1px solid rgba(165,190,255,.38);box-shadow:0 18px 44px rgba(0,0,40,.42),var(--night-glow);
+}
+.night-strip::after{content:'✦';position:absolute;inset-inline-end:14px;top:8px;font-size:1.5rem;color:rgba(255,255,255,.55);text-shadow:0 0 14px rgba(95,212,255,.8)}
+.night-eyebrow{font-size:.72rem;font-weight:800;letter-spacing:.4px;color:var(--sky)}
+.night-title{font-size:1.12rem;font-weight:800;color:#fff;margin:3px 0 2px}
+.night-sub{font-size:.82rem;color:var(--silver)}
+.night-count{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:7px 14px;border-radius:999px;
+  background:rgba(255,255,255,.12);border:1px solid rgba(190,215,255,.45);color:#fff;font-weight:800;font-size:.85rem}
+.night-count .dot{width:8px;height:8px;border-radius:50%;background:#4ade80;box-shadow:0 0 10px #4ade80;animation:nightPulse 1.6s ease-in-out infinite}
+@keyframes nightPulse{0%,100%{opacity:1}50%{opacity:.35}}
+/* بطاقات مباريات حية */
+.match-card{transition:transform .25s ease,box-shadow .25s ease}
+.match-card.status-open{border-color:rgba(95,212,255,.5)!important;box-shadow:0 16px 38px rgba(0,0,38,.34),0 0 22px rgba(95,212,255,.14)!important}
+.match-card.status-open .status-pill{box-shadow:0 0 14px rgba(74,222,128,.35)}
+.club-crest{transform:scale(1.06)}
+.countdown-txt{color:var(--sky)!important;font-weight:800}
+/* توقع سريع: أزرار نتائج جاهزة */
+.quick-picks{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:12px 0 4px}
+.quick-pick{min-height:44px;padding:8px 16px;border-radius:999px;cursor:pointer;
+  background:rgba(20,42,130,.75);border:1px solid rgba(140,175,255,.45);color:var(--silver);
+  font-family:inherit;font-size:.95rem;font-weight:800;direction:ltr;transition:transform .15s ease,background .15s ease}
+.quick-pick:active{transform:scale(.94)}
+.quick-pick.selected{background:linear-gradient(110deg,#3157ff,#7a28ff 58%,#d82ad8);color:#fff;border-color:rgba(230,190,255,.8);box-shadow:0 8px 22px rgba(116,44,255,.4)}
+.quick-label{width:100%;text-align:center;font-size:.72rem;font-weight:700;color:var(--muted,#b8c4ef)}
+/* أهداف لمس أكبر وخط إدخال لا يقرّب الشاشة */
+.stepper button{min-width:48px!important;min-height:48px!important;font-size:1.25rem!important}
+.score-num{font-size:16px!important;min-height:48px!important}
+.save-btn{min-height:52px!important;font-size:1rem!important}
+.save-btn.autosaved{background:linear-gradient(105deg,#0e9f6e,#22c55e)!important;box-shadow:0 10px 26px rgba(34,197,94,.35)!important}
+.save-btn.dirty{outline:2px dashed rgba(255,213,79,.75);outline-offset:2px}
+.autosave-note{text-align:center;font-size:.74rem;font-weight:700;color:#8fe3b6;margin-top:8px;min-height:1em}
+/* تنقل سفلي مريح مع منطقة الأمان */
+@media(max-width:760px){
+  header .tabs{padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))!important}
+  .tab-btn{min-height:52px!important;font-size:.86rem!important}
+  main{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))!important}
+  .match-card{border-radius:26px!important}
+}
+@media(prefers-reduced-motion:reduce){
+  .night-count .dot{animation:none}
+  .match-card,.quick-pick{transition:none}
+}

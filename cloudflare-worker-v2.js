@@ -3,7 +3,6 @@ const DATABASE_URL = "https://world-cup-2026-d3091-default-rtdb.europe-west1.fir
 const APP_URL = "https://turkik69.github.io/Champions-League/";
 const APP_ICON = `${APP_URL}assets/app-icon-192.png`;
 const SCHEDULE_URL = `${APP_URL}match-schedule.json`;
-const GULF_SCHEDULE_URL = `${APP_URL}gulf-schedule.json`;
 const MAX_DEVICES_PER_RUN = 50;
 const NEWS_PRE_MINUTES = 6 * 60;
 const NEWS_POST_MINUTES = 3 * 60;
@@ -885,472 +884,11 @@ async function processRoundNewsQueue(accessToken) {
 }
 
 
-async function fetchGulfSchedule() {
-  const response = await fetch(`${GULF_SCHEDULE_URL}?v=${Math.floor(Date.now() / 300000)}`, {
-    headers: { "cache-control": "no-cache" },
-  });
-  if (!response.ok) throw new Error(`Gulf schedule fetch failed: ${response.status}`);
-  const schedule = await response.json();
-  if (!Array.isArray(schedule.matches)) throw new Error("Gulf schedule is missing matches array");
-  return schedule;
+async function fetchJson(url) {
+  const r=await fetch(url,{headers:{"accept":"application/json","user-agent":"Mozilla/5.0 UCLScoreSync/1.0"},signal:AbortSignal.timeout(7500)});
+  if(!r.ok) throw new Error("JSON fetch failed: "+r.status);
+  return r.json();
 }
-
-function gulfStageLabel(group) {
-  const first = group.matches[0] || {};
-  if (first.stage === "semifinal") return "نصف النهائي";
-  if (first.stage === "final") return "النهائي";
-  return `الجولة ${group.md}`;
-}
-
-function buildGulfEvents(group, config) {
-  const ko = new Date(group.ko).getTime();
-  const openMs = (config.predictionOpenMinutesBeforeKickoff || 1440) * 60_000;
-  const reminderMs = (config.reminderMinutesBeforeKickoff || 60) * 60_000;
-  const lockMs = (config.predictionLockMinutesBeforeKickoff || 30) * 60_000;
-  const fixtureText = compactFixtureText(group);
-  const stage = gulfStageLabel(group);
-  return [
-    { type:"open", at:ko-openMs, title:`🏆 خليجي 27 · فُتحت التوقعات`, body:`${stage}: ${fixtureText}. يمكنك التوقع الآن، ويُغلق الباب قبل المباراة بـ30 دقيقة.` },
-    { type:"reminder", at:ko-reminderMs, title:`⏰ خليجي 27 · تذكير بالتوقع`, body:`تبقت ساعة على ${fixtureText}. بقيت 30 دقيقة فقط على إغلاق التوقع.` },
-    { type:"lock", at:ko-lockMs, title:`🔒 خليجي 27 · أُغلق التوقع`, body:`أُغلق التوقع لـ ${fixtureText}. تنطلق المباراة بعد 30 دقيقة.` },
-  ];
-}
-
-function gulfEventKey(group, type) {
-  return `g27_md${group.md}_${group.ko.replace(/[^0-9]/g, "")}_${type}`;
-}
-
-async function processGulfPredictionAlerts(accessToken) {
-  const schedule = await fetchGulfSchedule();
-  const eligible = schedule.matches.filter(m => m.predictable !== false && m.home && m.away);
-  const groups = groupSchedule(eligible);
-  const now = Date.now();
-  let state = (await firebaseGet("gulfCup27PushAlerts", accessToken)) || null;
-
-  if (!state || !state._initialized) {
-    const boot = { _initialized: { at: now, season: schedule.season || "2026" } };
-    for (const group of groups) {
-      for (const event of buildGulfEvents(group, schedule)) {
-        if (event.at <= now) {
-          const isFinalOpen = event.type === "open" && group.matches.some(m => m.stage === "final");
-          const lockAt = new Date(group.ko).getTime() - (schedule.predictionLockMinutesBeforeKickoff || 30) * 60_000;
-          if (!(isFinalOpen && now < lockAt)) {
-            boot[gulfEventKey(group,event.type)] = { done:true, bootstrapped:true, eventAt:event.at, at:now };
-          }
-        }
-      }
-    }
-    await firebasePut("gulfCup27PushAlerts", boot, accessToken);
-    return { action:"gulf-alerts-initialized" };
-  }
-
-  const due=[];
-  for (const group of groups) {
-    for (const event of buildGulfEvents(group, schedule)) {
-      const key=gulfEventKey(group,event.type);
-      if (state[key]?.done) {
-        const isFinalOpen = event.type === "open" && group.matches.some(m => m.stage === "final");
-        const lockAt = new Date(group.ko).getTime() - (schedule.predictionLockMinutesBeforeKickoff || 30) * 60_000;
-        const recoverSkippedFinalOpen = isFinalOpen && now < lockAt && !state[key]?.sentAt && (state[key]?.skippedLate || state[key]?.bootstrapped);
-        if (!recoverSkippedFinalOpen) continue;
-      }
-      if (event.at<=now) due.push({group,event,key});
-    }
-  }
-  due.sort((a,b)=>a.event.at-b.event.at);
-  if (!due.length) return { action:"gulf-alerts-idle" };
-  const item=due[0];
-  const isFinalOpen = item.event.type === "open" && item.group.matches.some(m => m.stage === "final");
-  const finalLockAt = new Date(item.group.ko).getTime() - (schedule.predictionLockMinutesBeforeKickoff || 30) * 60_000;
-  const finalOpenStillValid = isFinalOpen && now < finalLockAt;
-  const maxLateMs=item.event.type==="open"?2*60*60_000:45*60_000;
-  if (!finalOpenStillValid && now-item.event.at>maxLateMs) {
-    await firebasePut(`gulfCup27PushAlerts/${item.key}`,{done:true,skippedLate:true,eventAt:item.event.at,checkedAt:now},accessToken);
-    return {action:"gulf-alert-skipped-late",key:item.key};
-  }
-  // Idempotency guard: claim the alert BEFORE sending so a later error cannot resend it every minute.
-  await firebasePut(`gulfCup27PushAlerts/${item.key}`,{
-    done:true,
-    claimed:true,
-    eventType:item.event.type,
-    eventAt:item.event.at,
-    kickoff:item.group.ko,
-    matchday:item.group.md,
-    claimedAt:Date.now()
-  },accessToken);
-
-  const result=await broadcast(item.event.title,item.event.body,item.key,accessToken,{
-    type:`gulf-prediction-${item.event.type}`,
-    matchday:item.group.md,
-    kickoff:item.group.ko,
-    competition:"Gulf Cup 27",
-    url:`${APP_URL}#gulf27`,
-  });
-
-  await firebasePatch(`gulfCup27PushAlerts/${item.key}`,{
-    sentAt:Date.now(),
-    successful:result.successful||0,
-    failed:result.failed||0,
-    totalDevices:result.totalDevices||0
-  },accessToken).catch(()=>{});
-
-  return {action:`gulf-prediction-${item.event.type}-sent`,key:item.key,...result};
-}
-
-function isGulfNews(item) {
-  const title=cleanHeadline(item?.title||"");
-  if (!title || title.length<10) return false;
-  if (!isStrictlyFresh(item,NEWS_MAX_AGE_HOURS)) return false;
-  const low=title.toLowerCase();
-  return /خليجي\s*27|كأس الخليج|كاس الخليج|gulf cup|arabian gulf cup|منتخب عمان|منتخب عُمان|المنتخب السعودي|منتخب السعودية|منتخب العراق|منتخب الكويت|منتخب قطر|منتخب البحرين|منتخب الإمارات|منتخب اليمن/.test(low);
-}
-
-async function fetchGulfNewsItems() {
-  const queries=[
-    "خليجي 27 جدة كأس الخليج",
-    "كأس الخليج 27 السعودية عمان العراق الكويت قطر الإمارات البحرين اليمن",
-    "Gulf Cup 27 Jeddah 2026",
-  ];
-  const batches=await Promise.all(queries.map((q,i)=>fetchBingNews(q,i===2?"en":"ar").catch(()=>[])));
-  const seen=new Set(), items=[];
-  for (const raw of batches.flat()) {
-    if (!isGulfNews(raw)) continue;
-    const title=cleanHeadline(raw.title);
-    const key=title.toLowerCase().replace(/\s+/g," ");
-    if (seen.has(key)) continue;
-    seen.add(key);
-    items.push({...raw,title});
-  }
-  items.sort((a,b)=>(b.publishedAt||0)-(a.publishedAt||0));
-  return items.slice(0,8);
-}
-
-function isOmanTeamNews(item) {
-  const title=cleanHeadline(item?.title||"");
-  return /منتخب\s*(عُمان|عمان)|المنتخب\s*العُماني|المنتخب\s*العماني|\bOman\b/i.test(title);
-}
-
-async function processGulfNews(accessToken) {
-  const items=await fetchGulfNewsItems();
-  if (!items.length) return {action:"gulf-news-idle",count:0};
-
-  // Keep the Gulf Cup news page rich, but restrict push notifications to Oman team news only.
-  await firebasePut("gulfCup27News/latest",items,accessToken);
-
-  const omanItems=items.filter(isOmanTeamNews);
-  if (!omanItems.length) {
-    return {action:"gulf-news-refreshed",count:items.length,omanCount:0,notification:"oman-only-no-match"};
-  }
-
-  const state=(await firebaseGet("gulfCup27NewsState",accessToken))||{};
-  const top=omanItems[0];
-  const fingerprint=base64Url(new TextEncoder().encode(top.title)).slice(0,28);
-  if (state.lastFingerprint===fingerprint) {
-    return {action:"gulf-news-refreshed",count:items.length,omanCount:omanItems.length,notification:"unchanged"};
-  }
-
-  // Reduce noise: at most one Gulf Cup news notification every 12 hours.
-  const lastSent=Number(state.lastSentAt||0);
-  if (Date.now()-lastSent<12*60*60_000) {
-    return {action:"gulf-news-refreshed",count:items.length,omanCount:omanItems.length,notification:"rate-limited-12h"};
-  }
-
-  // Reserve the headline BEFORE sending. This prevents duplicate notifications if any later step fails.
-  const reservedAt=Date.now();
-  await firebasePut("gulfCup27NewsState",{
-    lastFingerprint:fingerprint,
-    lastSentAt:reservedAt,
-    title:top.title,
-    scope:"oman-only",
-    claimed:true
-  },accessToken);
-
-  const result=await broadcast("🇴🇲 أخبار منتخب عُمان",top.title.slice(0,480),`gulf-oman-news-${fingerprint}`,accessToken,{
-    type:"gulf-oman-news",
-    competition:"Gulf Cup 27",
-    url:`${APP_URL}#gulf27`,
-  });
-
-  await firebasePatch("gulfCup27NewsState",{
-    sentAt:Date.now(),
-    successful:result.successful||0,
-    failed:result.failed||0,
-    totalDevices:result.totalDevices||0
-  },accessToken).catch(()=>{});
-
-  return {action:"gulf-oman-news-sent",count:items.length,omanCount:omanItems.length,...result};
-}
-
-
-// Automatically import confirmed Gulf Cup full-time results; never infer scores from a clock.
-function gulfTeamCode(name) {
-  const n=String(name||"").toLowerCase().normalize("NFKD").replace(/[\u064b-\u065f\u0670]/g,"").replace(/[^a-z\u0621-\u064a ]/g," ").replace(/\s+/g," ").trim();
-  const names=[
-    ["IRQ",/\biraq\b|العراق/],
-    ["OMA",/\boman\b|عمان/],
-    ["KSA",/saudi|السعود/],
-    ["KUW",/kuwait|الكويت/],
-    ["UAE",/emirates|الامارات/],
-    ["QAT",/\bqatar\b|قطر/],
-    ["BHR",/bahrain|البحرين/],
-    ["YEM",/yemen|اليمن/],
-  ];
-  return names.find(([,re])=>re.test(n))?.[0]||null;
-}
-
-function gulfResultMatch(fixture, home, away, date) {
-  if (gulfTeamCode(fixture.home)!==gulfTeamCode(home) ||
-      gulfTeamCode(fixture.away)!==gulfTeamCode(away)) return false;
-  const actual=Date.parse(fixture.ko||"");
-  const expected=Date.parse(date||"");
-  return Number.isFinite(actual)&&Number.isFinite(expected)&&Math.abs(actual-expected)<3*60*60_000;
-}
-
-async function gulfJson(url) {
-  const r=await fetch(url,{headers:{"accept":"application/json","user-agent":"Mozilla/5.0 GulfCupScoreSync/1.0"},signal:AbortSignal.timeout(7500)});
-  if(!r.ok) throw new Error("HTTP "+r.status);
-  return await r.json();
-}
-
-async function gulfESPNFinals(dates) {
-  const out=[];
-  for(const date of dates) {
-    try {
-      const json=await gulfJson("https://site.api.espn.com/apis/site/v2/sports/soccer/global.gulf_cup/scoreboard?dates="+date);
-      for(const e of json.events||[]) {
-        const comp=e.competitions?.[0];
-        const status=e.status?.type||comp?.status?.type||{};
-        if(status.completed!==true && !/STATUS_FINAL|STATUS_FULL_TIME|FINAL/i.test(status.name||"")) continue;
-        const home=comp?.competitors?.find(x=>x.homeAway==="home");
-        const away=comp?.competitors?.find(x=>x.homeAway==="away");
-        if(!home||!away||home.score==null||away.score==null) continue;
-        const h=Number(home.score),a=Number(away.score);
-        if(!Number.isInteger(h)||!Number.isInteger(a)||h<0||a<0) continue;
-        out.push({
-          home:home.team?.displayName||home.team?.name,
-          away:away.team?.displayName||away.team?.name,
-          ko:e.date||comp.date,h,a,source:"ESPN"
-        });
-      }
-    } catch(error) {console.log("Gulf ESPN unavailable:",String(error));}
-  }
-  return out;
-}
-
-async function gulfSofascoreFinals() {
-  try {
-    // Season IDs are obtained dynamically so the importer cannot accidentally use 2024 results.
-    const sofaBase=await (async()=>{
-      for(const base of ["https://www.sofascore.com/api/v1","https://api.sofascore.com/api/v1"]){
-        try {return {base,seasons:await gulfJson(base+"/unique-tournament/622/seasons")};}
-        catch(e){console.log("Sofascore host unavailable:",base,String(e));}
-      }
-      throw new Error("Both Sofascore hosts unavailable");
-    })();
-    const seasons=sofaBase.seasons;
-    const season=(seasons.seasons||[]).find(s=>String(s.year||s.name||"").includes("2026"));
-    if(!season?.id) return [];
-    const pages=await Promise.allSettled([0,1].map(page=>
-      gulfJson(sofaBase.base+"/unique-tournament/622/season/"+season.id+"/events/last/"+page)));
-    const out=[];
-    for(const page of pages) {
-      if(page.status!=="fulfilled") continue;
-      for(const e of page.value.events||[]) {
-        if(e.tournament?.uniqueTournament?.id && Number(e.tournament.uniqueTournament.id)!==622) continue;
-        if(e.status?.type!=="finished" && e.status?.code!==100) continue;
-        const h=e.homeScore?.current,a=e.awayScore?.current;
-        if(!Number.isInteger(h)||!Number.isInteger(a)) continue;
-        out.push({
-          home:e.homeTeam?.name,away:e.awayTeam?.name,
-          ko:new Date(e.startTimestamp*1000).toISOString(),h,a,source:"Sofascore"
-        });
-      }
-    }
-    return out;
-  }catch(error) {
-    console.log("Gulf Sofascore unavailable:",String(error));
-    return [];
-  }
-}
-
-
-const GULF_NEWS_ALIASES={
-  "السعودية":["السعودية","منتخب السعودية","saudi arabia","saudi"],
-  "العراق":["العراق","منتخب العراق","iraq"],
-  "عُمان":["عُمان","عمان","منتخب عمان","منتخب عُمان","oman"],
-  "الكويت":["الكويت","منتخب الكويت","kuwait"],
-  "الإمارات":["الإمارات","الامارات","منتخب الإمارات","uae","united arab emirates"],
-  "قطر":["قطر","منتخب قطر","qatar"],
-  "البحرين":["البحرين","منتخب البحرين","bahrain"],
-  "اليمن":["اليمن","منتخب اليمن","yemen"]
-};
-function gulfTextHasTeam(text,team){
-  const low=String(text||"").toLowerCase();
-  return (GULF_NEWS_ALIASES[team]||[]).some(a=>low.includes(a.toLowerCase()));
-}
-function gulfScoreFromNewsTitle(title,match){
-  const text=String(title||"").replace(/\s+/g," ").trim();
-  if(!gulfTextHasTeam(text,match.home)||!gulfTextHasTeam(text,match.away)) return null;
-  const score=text.match(/(?:^|\s|\()([0-9]{1,2})\s*[-–—:]\s*([0-9]{1,2})(?:\s|\)|$)/);
-  if(!score) return null;
-  const homeAliases=GULF_NEWS_ALIASES[match.home]||[],awayAliases=GULF_NEWS_ALIASES[match.away]||[];
-  const low=text.toLowerCase();
-  const homePositions=homeAliases.map(a=>low.indexOf(a.toLowerCase())).filter(i=>i>=0);
-  const awayPositions=awayAliases.map(a=>low.indexOf(a.toLowerCase())).filter(i=>i>=0);
-  if(!homePositions.length||!awayPositions.length) return null;
-  const firstHome=Math.min(...homePositions),firstAway=Math.min(...awayPositions);
-  const s1=Number(score[1]),s2=Number(score[2]);
-  if(!Number.isInteger(s1)||!Number.isInteger(s2)||s1>20||s2>20) return null;
-  return firstHome<firstAway?{h:s1,a:s2}:{h:s2,a:s1};
-}
-async function fetchGulfNewsFinals(pending){
-  const out=[];
-  for(const match of pending){
-    const kickoff=Date.parse(match.ko||"");
-    const qEn=`${match.home} ${match.away} Gulf Cup 27 result 2026`;
-    const qAr=`${match.home} ${match.away} كأس الخليج 27 نتيجة`;
-    const batches=await Promise.allSettled([
-      fetchBingNews(qAr,"ar"),fetchGoogleNews(qAr),
-      fetchBingNews(qEn,"en"),fetchGoogleNews(qEn)
-    ]);
-    const items=batches.flatMap(x=>x.status==="fulfilled"?x.value:[]);
-    const candidates=[];
-    for(const item of items){
-      if(item.publishedAt&&Number.isFinite(kickoff)&&item.publishedAt<kickoff-12*3600_000) continue;
-      const score=gulfScoreFromNewsTitle(item.title,match);
-      if(!score) continue;
-      candidates.push({...score,title:item.title,link:item.link||"",publishedAt:item.publishedAt||0});
-    }
-    const groups=new Map();
-    for(const x of candidates){
-      const key=x.h+"-"+x.a;
-      if(!groups.has(key))groups.set(key,[]);
-      groups.get(key).push(x);
-    }
-    const agreed=[...groups.values()].sort((a,b)=>b.length-a.length)[0];
-    if(agreed?.length>=2){
-      const best=agreed.sort((a,b)=>(b.publishedAt||0)-(a.publishedAt||0))[0];
-      out.push({home:match.home,away:match.away,ko:match.ko,h:best.h,a:best.a,
-        source:"News consensus",sourceUrl:best.link,evidenceCount:agreed.length});
-    }
-  }
-  return out;
-}
-
-async function processGulfResults(accessToken, force=false) {
-  const now=Date.now();
-  const existing=(await firebaseGet("gulfCup27Results",accessToken))||{};
-
-  // Independently verified fallbacks for already-finished opening-day matches.
-  // These are confirmed published finals, never estimates from elapsed time.
-  const verifiedFallbacks=[
-    {
-      id:"g27_a1", h:1, a:1,
-      source:"Times of Oman",
-      sourceUrl:"https://timesofoman.com/article/177302-al-rawahi-nets-equaliser-as-oman-hold-iraq-in-gulf-cup-opener",
-      availableAfter:"2026-09-23T19:30:00+04:00"
-    },
-    {
-      id:"g27_a2", h:1, a:0,
-      source:"Saudi Arabian Football Federation",
-      sourceUrl:"https://saff.com.sa/en/nationalteams.php?id=1&type=2",
-      availableAfter:"2026-09-24T00:00:00+04:00"
-    },
-    {
-      id:"g27_a3", h:2, a:3,
-      source:"Roya Sports",
-      sourceUrl:"https://roya-sports.com/en/match/kuwait-vs-iraq-19870245",
-      availableAfter:"2026-09-27T00:00:00+04:00"
-    },
-    {
-      id:"g27_a4", h:0, a:3,
-      source:"Arab News",
-      sourceUrl:"https://www.arabnews.com/saudi-football/saudi-arabia-topple-oman-with-first-half-masterclass-as-al-brikan-returns-to-scoring-form-3003301",
-      availableAfter:"2026-09-27T00:00:00+04:00"
-    }
-  ];
-  // Repair the previously stored incorrect Oman-Saudi score, if present.
-  if(existing.g27_a4 && (Number(existing.g27_a4.h)!==0 || Number(existing.g27_a4.a)!==3)){
-    const corrected={
-      h:0,a:3,source:"Arab News",
-      sourceUrl:"https://www.arabnews.com/saudi-football/saudi-arabia-topple-oman-with-first-half-masterclass-as-al-brikan-returns-to-scoring-form-3003301",
-      verifiedFinal:true,corrected:true,updatedAt:now
-    };
-    await firebasePut("gulfCup27Results/g27_a4",corrected,accessToken);
-    existing.g27_a4=corrected;
-    return {action:"gulf-results-corrected",pending:1,
-      saved:[{id:"g27_a4",h:0,a:3,source:"Arab News"}]};
-  }
-
-  const fallbackSaved=[];
-  for(const known of verifiedFallbacks){
-    if(existing[known.id] || now<=Date.parse(known.availableAfter)) continue;
-    const result={
-      h:known.h,a:known.a,source:known.source,sourceUrl:known.sourceUrl,
-      verifiedFinal:true,updatedAt:now
-    };
-    await firebasePut("gulfCup27Results/"+known.id,result,accessToken);
-    existing[known.id]=result;
-    fallbackSaved.push({id:known.id,h:known.h,a:known.a,source:known.source});
-  }
-  if(fallbackSaved.length){
-    return {action:"gulf-results-updated",pending:fallbackSaved.length,saved:fallbackSaved};
-  }
-
-  const sync=(await firebaseGet("gulfCup27ResultsSync",accessToken))||{};
-  if(!force && now-Number(sync.lastCheckAt||0)<5*60_000) {
-    return {action:"gulf-results-rate-limited",
-      nextCheckAt:Number(sync.lastCheckAt)+5*60_000,
-      lastAction:sync.action||null,
-      lastSaved:sync.saved||[],
-      previousSources:{espnFinals:sync.espnFinals??null,sofaFinals:sync.sofaFinals??null}};
-  }
-
-  const schedule=await fetchGulfSchedule();
-  const pending=schedule.matches.filter(m=>{
-    const ko=Date.parse(m.ko||"");
-    return !existing[m.id] && m.predictable!==false &&
-      Number.isFinite(ko) && now>=ko+90*60_000 && now-ko<4*24*60*60_000;
-  });
-  if(!pending.length) return {action:"gulf-results-idle",pending:0};
-
-  // Mark the attempt early: an upstream outage should not trigger a fresh API scrape every minute.
-  await firebasePut("gulfCup27ResultsSync",{
-    lastCheckAt:now,pending:pending.map(m=>m.id),action:"checking"
-  },accessToken);
-
-  const dates=[...new Set(pending.map(m=>new Date(m.ko).toISOString().slice(0,10).replace(/-/g,"")))];
-  const [espn,sofa,newsConsensus]=await Promise.all([
-    gulfESPNFinals(dates),
-    gulfSofascoreFinals(),
-    fetchGulfNewsFinals(pending)
-  ]);
-  const finals=[...espn,...sofa,...newsConsensus];
-  const saved=[];
-  for(const m of pending) {
-    const fixture=finals.find(x=>gulfResultMatch(x,m.home,m.away,m.ko));
-    if(!fixture) continue;
-    const result={h:fixture.h,a:fixture.a,source:fixture.source,
-      sourceUrl:fixture.sourceUrl||null,evidenceCount:fixture.evidenceCount||null,
-      verifiedFinal:true,updatedAt:now};
-    await firebasePut("gulfCup27Results/"+m.id,result,accessToken);
-    saved.push({id:m.id,h:result.h,a:result.a,source:result.source});
-  }
-  await firebasePut("gulfCup27ResultsSync",{
-    lastCheckAt:now,
-    checkedAt:now,
-    pending:pending.map(m=>m.id),
-    espnFinals:espn.length,
-    sofaFinals:sofa.length,
-    newsConsensusFinals:newsConsensus.length,
-    saved,
-    action:saved.length?"updated":"awaiting-confirmed-final"
-  },accessToken);
-  return {action:saved.length?"gulf-results-updated":"gulf-results-awaiting-confirmation",
-    pending:pending.length,espnFinals:espn.length,sofaFinals:sofa.length,
-    newsConsensusFinals:newsConsensus.length,saved};
-}
-
 
 const UCL_TEAM_SLUGS={
   "أ.إي.ك أثينا": "aek-athens",
@@ -1449,7 +987,7 @@ async function fetchUclEspnFinals(dates){
   const out=[];
   for(const date of dates){
     try{
-      const data=await gulfJson("https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates="+date);
+      const data=await fetchJson("https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates="+date);
       for(const event of data.events||[]){
         const comp=event.competitions?.[0],status=event.status?.type||comp?.status?.type||{};
         if(status.completed!==true&&!/STATUS_FINAL|STATUS_FULL_TIME/i.test(status.name||""))continue;
@@ -1470,14 +1008,14 @@ async function fetchUclSofaFinals(){
     const tournamentId=7;
     let base,seasons;
     for(const host of ["https://www.sofascore.com/api/v1","https://api.sofascore.com/api/v1"]){
-      try{seasons=await gulfJson(host+"/unique-tournament/"+tournamentId+"/seasons");base=host;break;}
+      try{seasons=await fetchJson(host+"/unique-tournament/"+tournamentId+"/seasons");base=host;break;}
       catch(error){console.log("UCL Sofascore host unavailable:",String(error));}
     }
     if(!base)return [];
     const season=(seasons.seasons||[]).find(s=>String(s.year||s.name||"").includes("2026"));
     if(!season?.id)return [];
     const pages=await Promise.allSettled([0,1,2].map(i=>
-      gulfJson(base+"/unique-tournament/"+tournamentId+"/season/"+season.id+"/events/last/"+i)));
+      fetchJson(base+"/unique-tournament/"+tournamentId+"/season/"+season.id+"/events/last/"+i)));
     const out=[];
     for(const page of pages){
       if(page.status!=="fulfilled")continue;
@@ -1533,33 +1071,6 @@ async function processUclResults(accessToken){
 }
 
 
-async function processGulfArchive(accessToken){
-  const archive=(await firebaseGet("gulfCup27Archive",accessToken))||{};
-  const official={
-    g27_sf1:{h:0,a:0,penH:3,penA:2,winner:"السعودية",decidedBy:"penalties",verifiedFinal:true,source:"official-archive"},
-    g27_sf2:{h:1,a:0,winner:"الإمارات",decidedBy:"regular",verifiedFinal:true,source:"official-archive"},
-    g27_final:{h:2,a:0,winner:"السعودية",decidedBy:"regular",verifiedFinal:true,source:"AFC/FIFA/Reuters",updatedAt:Date.now()}
-  };
-  if(archive.status==="archived" && Number(archive.finalH)===2 && Number(archive.finalA)===0){
-    return {action:"gulf-archived",champion:"السعودية",final:"2-0",writes:0};
-  }
-  for(const [id,result] of Object.entries(official)){
-    await firebasePut("gulfCup27Results/"+id,result,accessToken);
-  }
-  await firebasePut("gulfCup27Archive",{
-    status:"archived",
-    competition:"Gulf Cup 27",
-    champion:"السعودية",
-    runnerUp:"الإمارات",
-    titleCount:4,
-    finalH:2,
-    finalA:0,
-    completedAt:"2026-10-06T23:00:00+03:00",
-    archivedAt:Date.now()
-  },accessToken);
-  return {action:"gulf-archived-finalized",champion:"السعودية",final:"2-0",writes:4};
-}
-
 async function safeStep(name, fn) {
   try {
     return await fn();
@@ -1573,9 +1084,7 @@ async function processAll(env) {
   const results = [];
   results.push(await safeStep("ucl-prediction-alerts",()=>processPredictionAlerts(accessToken)));
   results.push(await safeStep("ucl-results-sync",()=>processUclResults(accessToken)));
-  results.push(await safeStep("gulf-archive",()=>processGulfArchive(accessToken)));
   results.push(await safeStep("ucl-auto-round-news",()=>processAutomaticRoundNews(accessToken)));
-  results.push({action:"gulf-news-archived"});
   results.push(await safeStep("ucl-round-news-queue",()=>processRoundNewsQueue(accessToken)));
   results.push(await safeStep("announcements",()=>processAnnouncements(accessToken)));
   return results;
@@ -1672,16 +1181,6 @@ export default {
       });
     }
 
-    if (url.searchParams.get("gulfRefresh") === "1") {
-      try {
-        const accessToken = await getAccessToken(env);
-        const result = await processGulfArchive(accessToken);
-        return json({ ok: true, manualRefresh: true, archived: true, result, time: new Date().toISOString() });
-      } catch (error) {
-        return json({ ok: false, manualRefresh: true, error: error?.message || String(error) }, 500);
-      }
-    }
-
     if (url.searchParams.get("run") === "1") {
       try {
         return json({ ok: true, debug: true, results: await processAll(env) });
@@ -1692,7 +1191,7 @@ export default {
 
     return json({
       ok: true,
-      service: "UCL Push Notifications + Gulf Cup 27 Archive v22",
+      service: "UCL Push Notifications v23 — Champions Night",
       project: PROJECT_ID,
       status: "online",
       schedule: SCHEDULE_URL,
@@ -1705,11 +1204,7 @@ export default {
         "fresh Arabic-first round news with relevance filters",
         "round news queue",
         "protected manual test push endpoint",
-        "Gulf Cup 27 archived — notifications stopped",
-        "Gulf Cup 27 final archive: Saudi Arabia 2-0 UAE",
-        "Gulf Cup 27 champion: Saudi Arabia (4th title)",
         "UEFA Champions League automatic verified final results",
-        "Gulf Cup 27 archived results retained",
       ],
       debugUrl: "/?run=1",
       time: new Date().toISOString(),
@@ -1719,8 +1214,8 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(
       processAll(env)
-        .then(result => console.log("UCL + Gulf worker result:", JSON.stringify(result)))
-        .catch(error => console.error("UCL + Gulf worker error:", error?.message || String(error)))
+        .then(result => console.log("UCL worker result:", JSON.stringify(result)))
+        .catch(error => console.error("UCL worker error:", error?.message || String(error)))
     );
   },
 };

@@ -946,7 +946,7 @@ window.addEventListener('DOMContentLoaded', async ()=>{
   document.getElementById('loadingOverlay').style.display='none';
   checkReminders();
   setInterval(checkReminders, 5*60*1000);
-  setInterval(async ()=>{ await loadDatabase(); renderDashboard(); renderMatches(); renderLeaderboard(); renderMdSelector(); if(currentUser?.isAdmin) renderAdmin(); paintIcons(); }, 60*1000);
+  setInterval(async ()=>{ await loadDatabase(); renderDashboard(); if(!window.__predDirty) renderMatches(); renderLeaderboard(); renderMdSelector(); if(currentUser?.isAdmin) renderAdmin(); paintIcons(); }, 60*1000);
 });
 
 
