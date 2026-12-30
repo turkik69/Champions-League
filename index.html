@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="assets/app-icon-180.png?v=4">
 <link rel="icon" type="image/png" sizes="512x512" href="assets/app-icon-512.png?v=4">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js" defer></script>
+<script src="https://unpkg.com/lucide@1.96.0/dist/umd/lucide.js" integrity="sha384-54NEPxXVad15C+l5ULaGn/Mg8KCV/xcdUPZP0cx3Ldq9fm2pepuM1e9KMgKgv7/o" crossorigin="anonymous" defer></script>
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="starball.css">
 <link rel="stylesheet" href="ucl-identity.css">
@@ -125,10 +125,10 @@
   <div id="tab-admin" class="tab-pane"><div class="admin-hero"><i data-lucide="layout-dashboard" class="icon-lg"></i><span class="t-section" style="font-size:1.15rem">لوحة تحكم الإدارة</span></div><div class="admin-stats-grid" id="adminStatsGrid"></div><div class="admin-section"><div class="admin-section-head"><i data-lucide="goal" class="icon"></i> إدخال النتائج — الجولة المختارة</div><div class="admin-hint"><i data-lucide="info" class="icon-sm" style="vertical-align:-2px"></i> المحاولة التلقائية تملأ الخانات فقط من مصدر خارجي — راجع الرقم واضغط "حفظ" لتأكيده يدوياً.</div><button class="btn-admin" style="width:100%;justify-content:center;margin-bottom:12px" onclick="autoFetchResults()" id="autoFetchBtn"><i data-lucide="refresh-cw" class="icon-sm"></i> محاولة جلب النتائج تلقائياً</button><div id="adminMatches"></div></div><div class="admin-section"><div class="admin-section-head"><i data-lucide="megaphone" class="icon"></i> رسالة/إشعار للمشاركين</div><input class="fpl-input" id="msgTitleInp" placeholder="عنوان الرسالة (اختياري)" style="margin-bottom:8px"><textarea class="fpl-input" id="msgBodyInp" placeholder="اكتب رسالتك هنا..." style="min-height:76px;resize:vertical;margin-bottom:8px"></textarea><button class="btn-admin" style="width:100%;justify-content:center" onclick="sendAdminMessage()"><i data-lucide="send" class="icon-sm"></i> إرسال للجميع الآن</button><div id="adminMessagesList" style="margin-top:12px"></div></div><div class="admin-section"><div class="admin-section-head"><i data-lucide="users" class="icon"></i> إدارة المشاركين</div><div id="adminUsers"></div></div></div>
 </main>
 
-<div class="footer-credit">بيانات النتائج التلقائية عبر <a href="https://sportscore.com/" rel="dofollow">SportScore</a><br><span class="footer-note">مشروع توقعات مستقل وغير تابع للاتحاد الأوروبي لكرة القدم UEFA.</span></div>
+<div class="footer-credit">بيانات النتائج التلقائية عبر <a href="https://sportscore.com/" rel="dofollow">SportScore</a><br><span class="footer-note">مشروع توقعات مستقل وغير تابع للاتحاد الأوروبي لكرة القدم UEFA.</span><br><a href="privacy.html">سياسة الخصوصية</a></div>
 <div id="toast"></div>
 <audio id="appIntroAudio" preload="auto" playsinline><source src="assets/intro.mp3" type="audio/mpeg"></audio>
-<script src="app.js?v=5.1-rounds-results-fullscreen"></script>
+<script src="app.js?v=5.2-security"></script>
 <script src="push-config.js"></script>
 <script src="push.js"></script>
 <script src="champions-night.js?v=1"></script>

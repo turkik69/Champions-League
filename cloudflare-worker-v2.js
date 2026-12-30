@@ -14,9 +14,10 @@ function json(data, status = 200) {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": "*",
-      "access-control-allow-methods": "GET, OPTIONS",
-      "access-control-allow-headers": "content-type"
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+      "x-frame-options": "DENY"
     },
   });
 }
@@ -1093,8 +1094,13 @@ async function processAll(env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const adminKeyOk = () => {
+      const expectedKey = env.TEST_PUSH_KEY || "";
+      const suppliedKey = request.headers.get("x-admin-key") || url.searchParams.get("key") || "";
+      return Boolean(expectedKey) && suppliedKey === expectedKey;
+    };
     if (url.searchParams.get("testPush") === "1") {
-      const suppliedKey = url.searchParams.get("key") || "";
+      const suppliedKey = request.headers.get("x-admin-key") || url.searchParams.get("key") || "";
       const expectedKey = env.TEST_PUSH_KEY || "";
 
       if (!expectedKey) {
@@ -1129,6 +1135,7 @@ export default {
     }
 
     if (url.searchParams.get("newsTest") === "1") {
+      if (!adminKeyOk()) return json({ ok: false, error: "Unauthorized." }, 401);
       try {
         const kind = url.searchParams.get("kind") === "post" ? "post" : "pre";
         const schedule = await fetchSchedule();
@@ -1171,21 +1178,16 @@ export default {
     }
 
     if (request.method === "OPTIONS") {
-      return new Response(null, {
-        status: 204,
-        headers: {
-          "access-control-allow-origin": "*",
-          "access-control-allow-methods": "GET, OPTIONS",
-          "access-control-allow-headers": "content-type"
-        }
-      });
+      return new Response(null, { status: 204 });
     }
 
     if (url.searchParams.get("run") === "1") {
+      if (!adminKeyOk()) return json({ ok: false, error: "Unauthorized." }, 401);
       try {
-        return json({ ok: true, debug: true, results: await processAll(env) });
+        return json({ ok: true, results: await processAll(env) });
       } catch (error) {
-        return json({ ok: false, debug: true, error: error?.message || String(error) }, 500);
+        console.error("manual run failed", String(error?.message || error).slice(0, 180));
+        return json({ ok: false, error: "run_failed" }, 500);
       }
     }
 
@@ -1203,10 +1205,9 @@ export default {
         "duplicate-push protection (token dedupe + pre-send claim)",
         "fresh Arabic-first round news with relevance filters",
         "round news queue",
-        "protected manual test push endpoint",
+        "protected manual test/debug endpoints (admin key required)",
         "UEFA Champions League automatic verified final results",
       ],
-      debugUrl: "/?run=1",
       time: new Date().toISOString(),
     });
   },

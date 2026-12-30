@@ -20,13 +20,16 @@ async function fbGet(path){
   }catch(e){ return null; }
 }
 async function fbPatch(path, val){
-  try{ await fetch(`${FB_URL}/${path}.json`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(val)}); return true; }
+  try{ const r=await fetch(`${FB_URL}/${path}.json`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(val)}); return r.ok; }
   catch(e){ return false; }
 }
 async function fbPut(path, val){
-  try{ await fetch(`${FB_URL}/${path}.json`, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(val)}); return true; }
+  try{ const r=await fetch(`${FB_URL}/${path}.json`, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(val)}); return r.ok; }
   catch(e){ return false; }
 }
+// All database/user text is untrusted (name-only group login): escape before innerHTML.
+const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const escId = esc; // esc already neutralises quotes for inline handlers
 
 // ── بيانات المباريات: 144 مباراة رسمية عبر 8 جولات (مصدر: UEFA.com) — لم تُغيَّر ──
 // الجولة الأولى (8-10 سبتمبر 2026) انتهت فعلياً — نتائجها الحقيقية مُضمّنة (resH/resA)
@@ -306,8 +309,8 @@ async function loadDatabase(){
 // AUTH — نفس آلية الدخول المستخدمة بتطبيق الفانتزي (توافق كامل) — لم يتغيّر المنطق
 // ════════════════════════════════════════════
 function submitLogin(){
-  const first = document.getElementById('loginFirstName').value.trim();
-  const tribe = document.getElementById('loginTribeName').value.trim();
+  const first = document.getElementById('loginFirstName').value.trim().slice(0,40);
+  const tribe = document.getElementById('loginTribeName').value.trim().slice(0,40);
   if(!first || !tribe){ showToast('أدخل اسمك الأول والعائلة كاملين', 'warning'); return; }
   const userId = (first+'_'+tribe).toLowerCase().replace(/\s+/g,'_').replace(/[^\u0600-\u06FFa-z0-9_]/g,'');
   const isAdmin = false;
@@ -425,7 +428,7 @@ function updateNotifyTrackUI(){
 }
 
 async function saveProfileSettings(){
-  const nickname = document.getElementById('nicknameInp').value.trim();
+  const nickname = document.getElementById('nicknameInp').value.trim().slice(0,40);
   const notifyEnabled = document.getElementById('notifyToggle').checked;
   const themeColor = _pendingThemeColor || '#22D3EE';
 
@@ -452,7 +455,7 @@ async function saveProfileSettings(){
 // SCORING — لم يتغيّر منطق الاحتساب إطلاقاً
 // ════════════════════════════════════════════
 function outcome(h,a){ return h>a?'h':a>h?'a':'d'; }
-function displayScoreRTL(h,a){ return `${a} - ${h}`; }
+function displayScoreRTL(h,a){ const n=v=>Number.isFinite(+v)?Math.max(0,Math.min(99,+v)):0; return `${n(a)} - ${n(h)}`; }
 function pts(pred,res){
   if(!res||!pred) return null;
   if(pred.h===res.h && pred.a===res.a) return 3;
@@ -495,7 +498,7 @@ function renderDashboard(){
 
   el.innerHTML = `
     <div class="dash-card">
-      <div class="ucl-eyebrow"><span class="ucl-star">✦</span> UEFA Champions League · 2026/27</div><div class="dash-greet"><i data-lucide="hand" class="icon"></i> مرحباً، ${(currentUser.nickname||currentUser.name).split(' ')[0]}</div>
+      <div class="ucl-eyebrow"><span class="ucl-star">✦</span> UEFA Champions League · 2026/27</div><div class="dash-greet"><i data-lucide="hand" class="icon"></i> مرحباً، ${esc(String(currentUser.nickname||currentUser.name||'').split(' ')[0])}</div>
       <div class="dash-sub">توقعاتك في دوري الأبطال</div>
       <div class="dash-stats">
         <div class="stat-cell"><span class="t-num">${savedCount}</span><span class="t-meta">توقع محفوظ</span></div>
@@ -647,9 +650,9 @@ function buildMatchCard(m){
     </div>
     <div class="match-card-body">
       <div class="teams-row">
-        <div class="team-col">${clubBadge(m.home)}<div class="team-name-wrap"><span class="t-team">${m.home}</span></div></div>
+        <div class="team-col">${clubBadge(m.home)}<div class="team-name-wrap"><span class="t-team">${esc(m.home)}</span></div></div>
         <div class="vs-col">${scoreHTML}${cdHTML}</div>
-        <div class="team-col">${clubBadge(m.away)}<div class="team-name-wrap"><span class="t-team">${m.away}</span></div></div>
+        <div class="team-col">${clubBadge(m.away)}<div class="team-name-wrap"><span class="t-team">${esc(m.away)}</span></div></div>
       </div>
       ${predHTML}
     </div>
@@ -668,8 +671,8 @@ async function savePred(id, ev){
   const btn = document.getElementById('saveBtn_'+id);
   const label = btn?.querySelector('span');
   if(btn){ btn.disabled=true; if(label) label.textContent='جارٍ الحفظ...'; }
-  const h = Math.max(0, +document.getElementById('h_'+id).value||0);
-  const a = Math.max(0, +document.getElementById('a_'+id).value||0);
+  const h = Math.min(15, Math.max(0, +document.getElementById('h_'+id).value||0));
+  const a = Math.min(15, Math.max(0, +document.getElementById('a_'+id).value||0));
   if(!DB.uclPredictions[currentUser.id]) DB.uclPredictions[currentUser.id]={};
   DB.uclPredictions[currentUser.id][id] = {h,a};
   const ok = await fbPatch(`uclPredictions/${currentUser.id}`, DB.uclPredictions[currentUser.id]);
@@ -693,7 +696,7 @@ function buildLeaderboardRow(p, rank){
   const isMe = p.id===currentUser.id;
   return `<div class="lb-row ${isMe?'me':''}" style="animation-delay:${Math.min((rank-1)*30,300)}ms">
     ${rankBadge || `<span class="lb-rank-num">${rank}</span>`}
-    <div class="lb-info"><span class="lb-name">${isMe?'<i data-lucide="star" class="icon-sm lb-me-star"></i> ':''}${p.name}</span></div>
+    <div class="lb-info"><span class="lb-name">${isMe?'<i data-lucide="star" class="icon-sm lb-me-star"></i> ':''}${esc(p.name)}</span></div>
     <span class="lb-pts">${p.pts}</span>
   </div>`;
 }
@@ -730,7 +733,7 @@ function renderLeaderboard(){
   podiumEl.innerHTML = top3.length ? `<div class="podium">${order.map(i=>{
     const p = top3[i]; if(!p) return '';
     const rank=i+1;
-    return `<div class="podium-card p${rank}"><div class="podium-rank-badge">${rank}</div><div class="podium-name">${p.name}</div><div class="podium-pts">${p.pts}</div></div>`;
+    return `<div class="podium-card p${rank}"><div class="podium-rank-badge">${rank}</div><div class="podium-name">${esc(p.name)}</div><div class="podium-pts">${p.pts}</div></div>`;
   }).join('')}</div>` : '';
 
   listEl.innerHTML = rest.map((p,i)=>buildLeaderboardRow(p, i+4)).join('');
@@ -759,11 +762,11 @@ function renderAdmin(){
   document.getElementById('adminMatches').innerHTML = list.map(m=>{
     const r = DB.uclResults[m.id];
     return `<div class="admin-match-row">
-      <div class="admin-match-title">${r?`<span class="result-badge" dir="ltr">${displayScoreRTL(r.h,r.a)}</span>`:''}${clubBadge(m.home,22)} ${m.home} <span style="color:var(--muted-dim)">vs</span> ${m.away} ${clubBadge(m.away,22)}</div>
+      <div class="admin-match-title">${r?`<span class="result-badge" dir="ltr">${displayScoreRTL(r.h,r.a)}</span>`:''}${clubBadge(m.home,22)} ${esc(m.home)} <span style="color:var(--muted-dim)">vs</span> ${clubBadge(m.away,22)} ${esc(m.away)}</div>
       <div class="admin-score-row">
-        <input class="admin-inp" type="number" id="ah_${m.id}" value="${r?.h??''}" min="0" placeholder="0">
+        <input class="admin-inp" type="number" id="ah_${m.id}" value="${Number.isFinite(+r?.h)?+r.h:''}" min="0" placeholder="0">
         <span style="color:var(--muted)">-</span>
-        <input class="admin-inp" type="number" id="aa_${m.id}" value="${r?.a??''}" min="0" placeholder="0">
+        <input class="admin-inp" type="number" id="aa_${m.id}" value="${Number.isFinite(+r?.a)?+r.a:''}" min="0" placeholder="0">
         <button class="btn-admin" onclick="adminSaveResult('${m.id}')"><i data-lucide="save" class="icon-sm"></i> حفظ</button>
       </div>
     </div>`;
@@ -781,8 +784,8 @@ function renderAdminUsers(){
   el.innerHTML = participants.map(([id,u])=>{
     const p = totalPts(id);
     return `<div class="admin-user-row">
-      <div><div class="t-card-title">${u.name}</div><div class="t-meta">${p} نقطة</div></div>
-      <button class="btn-admin btn-danger" onclick="adminDeleteUser('${id}')"><i data-lucide="trash-2" class="icon-sm"></i></button>
+      <div><div class="t-card-title">${esc(u.name)}</div><div class="t-meta">${p} نقطة</div></div>
+      <button class="btn-admin btn-danger" onclick="adminDeleteUser('${escId(id)}')"><i data-lucide="trash-2" class="icon-sm"></i></button>
     </div>`;
   }).join('');
 }
@@ -847,7 +850,7 @@ async function autoFetchResults(){
 async function adminSaveResult(id){
   const h = parseInt(document.getElementById('ah_'+id).value);
   const a = parseInt(document.getElementById('aa_'+id).value);
-  if(isNaN(h)||isNaN(a)||h<0||a<0){ showToast('أدخل نتيجة صحيحة', 'warning'); return; }
+  if(isNaN(h)||isNaN(a)||h<0||a<0||h>15||a>15){ showToast('أدخل نتيجة صحيحة (0–15)', 'warning'); return; }
   DB.uclResults[id] = {h,a};
   await fbPatch('uclResults', {[id]:{h,a}});
   showToast('تم حفظ النتيجة', 'success');
@@ -858,8 +861,8 @@ async function adminSaveResult(id){
 // رسائل الإدارة — بث رسائل لكل المشاركين (يُحفظ بقاعدة البيانات؛ الإرسال كإشعار خارجي حقيقي يحتاج بنية خلفية منفصلة لاحقاً)
 // ════════════════════════════════════════════
 async function sendAdminMessage(){
-  const title = document.getElementById('msgTitleInp').value.trim();
-  const body = document.getElementById('msgBodyInp').value.trim();
+  const title = document.getElementById('msgTitleInp').value.trim().slice(0,120);
+  const body = document.getElementById('msgBodyInp').value.trim().slice(0,500);
   if(!body){ showToast('اكتب نص الرسالة أولاً', 'warning'); return; }
   const id = 'msg_' + Date.now();
   const msg = { title: title||'رسالة من الإدارة', body, ts: Date.now(), from: currentUser.name };
@@ -877,8 +880,8 @@ function renderAdminMessages(){
   if(!list.length){ el.innerHTML = `<div class="t-meta">لا توجد رسائل مُرسلة بعد</div>`; return; }
   el.innerHTML = list.map(([id,m])=>`
     <div class="admin-match-row" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
-      <div><div class="t-card-title">${m.title}</div><div class="t-meta" style="margin-top:2px">${m.body}</div></div>
-      <button class="btn-admin btn-danger" style="flex-shrink:0" onclick="deleteAdminMessage('${id}')"><i data-lucide="trash-2" class="icon-sm"></i></button>
+      <div><div class="t-card-title">${esc(m.title)}</div><div class="t-meta" style="margin-top:2px">${esc(m.body)}</div></div>
+      <button class="btn-admin btn-danger" style="flex-shrink:0" onclick="deleteAdminMessage('${escId(id)}')"><i data-lucide="trash-2" class="icon-sm"></i></button>
     </div>`).join('');
   paintIcons();
 }
@@ -903,7 +906,7 @@ function showToast(msg, type){
   type = type || 'info';
   const t = document.getElementById('toast');
   t.className = 't-'+type;
-  t.innerHTML = `<i data-lucide="${TOAST_ICON[type]}" class="icon-sm"></i><span>${msg}</span>`;
+  t.innerHTML = `<i data-lucide="${TOAST_ICON[type]||'info'}" class="icon-sm"></i><span>${esc(msg)}</span>`;
   paintIcons();
   requestAnimationFrame(()=>t.classList.add('show'));
   clearTimeout(t._hideTimer);
